@@ -1,302 +1,295 @@
-"""
-engine_client.py - the Python bridge to the C++ engine.
+"""Python bridge to Member B's C++ engine (`bin/engine_b`).
 
-How it works (simple version):
-  1. We start LearnSmart.exe with the flag --engine. It keeps running in the background.
-  2. We write ONE command per line to its input, e.g.  GET_STUDENT|1001
-  3. We read ONE reply back. Replies start with OK| or ERROR|.
-     List replies are followed by ROW|... lines and finish with END.
-
-Every command is listed in docs/PROTOCOL.md.
+Communicates via structured JSON commands (see `docs/PROTOCOL.md`).
+If the C++ binary is not compiled yet, automatically attempts to build it
+with `make` or `g++`, and provides clear diagnostics if compilation fails.
 """
+
 from __future__ import annotations
 
+import csv
+import json
 import os
-import queue
+import shutil
 import subprocess
-import threading
+from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_FOLDER = Path(os.environ.get("LEARNSMART_DATA", str(PROJECT_ROOT / "data")))   # LEARNSMART_DATA is used by the tests
-
-# These commands answer with several lines (OK line, ROW lines, END line).
-LIST_COMMANDS = {
-    "LIST_STUDENTS", "LIST_ATTEMPTS", "SEARCH_TOPIC", "LIST_TASKS",
-    "INSPECT_HASH", "INSPECT_STACK", "INSPECT_QUEUE",
-}
-
-ANSWER_TIMEOUT_SECONDS = 10
+DATA_DIR = PROJECT_ROOT / "data"
+BIN_PATH = PROJECT_ROOT / "bin" / ("engine_b.exe" if os.name == "nt" else "engine_b")
+SRC_ENGINE = PROJECT_ROOT / "src" / "engine_b.cpp"
 
 
-class EngineError(Exception):
-    """A friendly error message that the screens can show to the student."""
+class EngineError(RuntimeError):
+    """Raised when the C++ engine cannot be built or returns an error."""
 
 
-def find_engine_executable() -> Optional[Path]:
-    """Looks for the compiled C++ program in the usual places."""
-    from_env = os.environ.get("LEARNSMART_ENGINE")
-    if from_env and Path(from_env).is_file():
-        return Path(from_env)
+def ensure_engine_built() -> Path:
+    """Ensure `bin/engine_b` exists and is newer than `src/engine_b.cpp`."""
+    needs_build = not BIN_PATH.exists()
+    if not needs_build and SRC_ENGINE.exists():
+        needs_build = SRC_ENGINE.stat().st_mtime > BIN_PATH.stat().st_mtime
 
-    names = ["LearnSmart.exe", "LearnSmart"]
-    folders = [
-        PROJECT_ROOT / "bin" / "x64" / "Release",     # Visual Studio (Release)
-        PROJECT_ROOT / "bin" / "x64" / "Debug",       # Visual Studio (Debug)
-        PROJECT_ROOT / "build",                       # CMake / g++ builds
-        PROJECT_ROOT / "build" / "Release",
-        PROJECT_ROOT / "build" / "Debug",
-        PROJECT_ROOT / "out" / "build" / "x64-Debug",    # Visual Studio "Open Folder" (CMake)
-        PROJECT_ROOT / "out" / "build" / "x64-Release",
-        PROJECT_ROOT,
-    ]
-    for folder in folders:
-        for name in names:
-            candidate = folder / name
-            if candidate.is_file():
-                return candidate
+    if needs_build:
+        BIN_PATH.parent.mkdir(parents=True, exist_ok=True)
+        cxx = shutil.which("g++") or shutil.which("clang++")
+        if not cxx:
+            raise EngineError(
+                "C++ compiler (g++ / clang++) not found in PATH. "
+                "Please compile manually using: g++ -std=c++17 -O2 -Isrc src/engine_b.cpp -o bin/engine_b"
+            )
+        cmd = [cxx, "-std=c++17", "-Wall", "-Wextra", "-Isrc", str(SRC_ENGINE), "-o", str(BIN_PATH)]
+        proc = subprocess.run(cmd, cwd=str(PROJECT_ROOT), capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise EngineError(f"Failed to compile C++ engine:\n{proc.stderr}")
+    return BIN_PATH
+
+
+def run_command(command: str, *args: Any) -> Dict[str, Any]:
+    """Execute one command against the C++ engine and parse its JSON response."""
+    binary = ensure_engine_built()
+    cmd = [str(binary), command] + [str(a) for a in args]
+    proc = subprocess.run(cmd, cwd=str(PROJECT_ROOT), capture_output=True, text=True)
+    raw = proc.stdout.strip()
+    if not raw:
+        raise EngineError(f"Empty response from C++ engine for {command}. stderr: {proc.stderr.strip()}")
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise EngineError(f"Invalid JSON from C++ engine: {raw}\n{exc}") from exc
+
+    if not payload.get("ok", False):
+        raise EngineError(payload.get("error", f"C++ engine command {command} failed."))
+    return payload
+
+
+# ---------- High-level Member B C++ Engine Wrappers ----------
+
+def ping_engine() -> Dict[str, Any]:
+    return run_command("PING")
+
+
+def get_topics() -> Dict[str, Any]:
+    return run_command("GET_TOPICS")
+
+
+def get_performance(student_id: str) -> Dict[str, Any]:
+    return run_command("GET_PERFORMANCE", student_id)
+
+
+def score_quiz_cpp(answer_key: List[str], user_answers: List[str]) -> Dict[str, Any]:
+    return run_command("SCORE_QUIZ", ",".join(answer_key), ",".join(user_answers))
+
+
+def get_recommendations(student_id: str, limit: int = 5) -> Dict[str, Any]:
+    return run_command("GET_RECOMMENDATIONS", student_id, limit)
+
+
+def inspect_bst(student_id: str, low: float = 0.0, high: float = 100.0) -> Dict[str, Any]:
+    return run_command("INSPECT_BST", student_id, low, high)
+
+
+def inspect_avl_catalogue() -> Dict[str, Any]:
+    return run_command("INSPECT_AVL", "--catalogue")
+
+
+def inspect_avl_rotations(sequence: List[str]) -> Dict[str, Any]:
+    return run_command("INSPECT_AVL", ",".join(sequence))
+
+
+def inspect_heap(student_id: str, extract_count: int = 0) -> Dict[str, Any]:
+    return run_command("INSPECT_HEAP", student_id, extract_count)
+
+
+def inspect_graph(start_node: str = "arrays", target_node: str = "avl_trees") -> Dict[str, Any]:
+    return run_command("INSPECT_GRAPH", start_node, target_node)
+
+
+# ---------- CSV Persistence & Learning Support Loaders ----------
+
+def load_students() -> List[Dict[str, str]]:
+    path = DATA_DIR / "students.csv"
+    if not path.exists():
+        return [{"student_id": "S101", "name": "Ayesha Khan", "email": "ayesha.khan@learnsmart.edu"}]
+    with path.open("r", encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def register_student(student_id: str, name: str, email: str) -> bool:
+    student_id = student_id.strip()
+    name = name.strip()
+    email = email.strip()
+    if not student_id or not name:
+        return False
+    students = load_students()
+    if any(s["student_id"].lower() == student_id.lower() for s in students):
+        return False
+    path = DATA_DIR / "students.csv"
+    write_header = not path.exists()
+    with path.open("a", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        if write_header:
+            writer.writerow(["student_id", "name", "email"])
+        writer.writerow([student_id, name, email or f"{student_id.lower()}@learnsmart.edu"])
+    return True
+
+
+def get_question_csv_path(topic_id: str, difficulty: Optional[str] = None) -> Path:
+    """Return the exact CSV file path in `data/` for a topic and difficulty level."""
+    prefix_map = {
+        "binary_search_trees": "bst",
+        "avl_trees": "avl",
+        "heaps": "binary_heap",
+        "graphs": "graphs",
+    }
+    diff = (difficulty or "all").strip().lower()
+    if topic_id in prefix_map:
+        prefix = prefix_map[topic_id]
+        if diff in ("easy", "medium", "hard"):
+            split_path = DATA_DIR / f"{prefix}_{diff}_questions.csv"
+            if split_path.exists():
+                return split_path
+        topic_path = DATA_DIR / f"{prefix}_questions.csv"
+        if topic_path.exists():
+            return topic_path
+    return DATA_DIR / "questions.csv"
+
+
+def load_questions(topic_id: Optional[str] = None, difficulty: Optional[str] = None) -> List[Dict[str, str]]:
+    """Load 10 questions for Easy/Medium/Hard CSVs, or 15 balanced questions (5 Easy + 5 Medium + 5 Hard) for All."""
+    rows: List[Dict[str, str]] = []
+    diff = (difficulty or "all").strip().lower()
+    if topic_id:
+        csv_path = get_question_csv_path(topic_id, diff)
+        if csv_path.exists():
+            with csv_path.open("r", encoding="utf-8", newline="") as f:
+                rows = list(csv.DictReader(f))
+            if csv_path.name == "questions.csv":
+                rows = [r for r in rows if r.get("topic_id") == topic_id]
+    else:
+        combined = DATA_DIR / "questions.csv"
+        if combined.exists():
+            with combined.open("r", encoding="utf-8", newline="") as f:
+                rows = list(csv.DictReader(f))
+
+    if diff == "all":
+        easy_q = [r for r in rows if r.get("difficulty", "").lower() == "easy"][:5]
+        med_q = [r for r in rows if r.get("difficulty", "").lower() == "medium"][:5]
+        hard_q = [r for r in rows if r.get("difficulty", "").lower() == "hard"][:5]
+        balanced = easy_q + med_q + hard_q
+        return balanced if balanced else rows[:15]
+
+    rows = [r for r in rows if r.get("difficulty", "").lower() == diff]
+    return rows[:10]
+
+
+def save_quiz_attempt(student_id: str, topic_id: str, score: int, total_marks: int) -> int:
+    """Append a scored quiz attempt to `data/quiz_results.csv` and return new attempt_id."""
+    path = DATA_DIR / "quiz_results.csv"
+    next_id = 1
+    if path.exists():
+        with path.open("r", encoding="utf-8", newline="") as f:
+            reader = list(csv.DictReader(f))
+            if reader:
+                ids = [int(r["attempt_id"]) for r in reader if r.get("attempt_id", "").isdigit()]
+                next_id = (max(ids) + 1) if ids else 1
+    write_header = not path.exists()
+    with path.open("a", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        if write_header:
+            writer.writerow(["attempt_id", "student_id", "topic_id", "score", "total_marks", "date"])
+        writer.writerow([next_id, student_id, topic_id, score, total_marks, date.today().isoformat()])
+    return next_id
+
+
+def load_tutor_notes(topic_id: str) -> Optional[Dict[str, str]]:
+    path = DATA_DIR / "tutor_notes.csv"
+    if not path.exists():
+        return None
+    with path.open("r", encoding="utf-8", newline="") as f:
+        for row in csv.DictReader(f):
+            if row.get("topic_id") == topic_id:
+                return row
     return None
 
 
-def _clean(value: Any) -> str:
-    """Pipes and new lines would break the command format, so swap them for spaces."""
-    text = str(value)
-    for bad in ("|", "\n", "\r"):
-        text = text.replace(bad, " ")
-    return text.strip()
+def load_learning_resources(topic_id: str) -> List[Dict[str, str]]:
+    path = DATA_DIR / "learning_resources.csv"
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8", newline="") as f:
+        return [row for row in csv.DictReader(f) if row.get("topic_id") == topic_id]
 
 
-class Reply:
-    """One parsed answer from the engine."""
-
-    def __init__(self, ok: bool, fields: List[str], rows: List[List[str]], message: str):
-        self.ok = ok
-        self.fields = fields      # the values after OK|
-        self.rows = rows          # one list per ROW| line
-        self.message = message    # error text, or the OK text
+def load_revision_tasks(student_id: str) -> List[Dict[str, str]]:
+    path = DATA_DIR / "revision_tasks.csv"
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8", newline="") as f:
+        return [r for r in csv.DictReader(f) if r.get("student_id") == student_id]
 
 
-class EngineClient:
-    def __init__(self, executable: Path, data_folder: Path = DATA_FOLDER):
-        self.executable = Path(executable)
-        self.data_folder = Path(data_folder)
-        self._process: Optional[subprocess.Popen] = None
-        self._lines: "queue.Queue[Optional[str]]" = queue.Queue()
-        self._lock = threading.Lock()
+def add_revision_task(student_id: str, topic_id: str, priority: int = 50) -> bool:
+    """Add a topic to `data/revision_tasks.csv` if not already pending."""
+    path = DATA_DIR / "revision_tasks.csv"
+    existing = []
+    next_id = 1
+    if path.exists():
+        with path.open("r", encoding="utf-8", newline="") as f:
+            existing = list(csv.DictReader(f))
+            ids = [int(r["task_id"]) for r in existing if r.get("task_id", "").isdigit()]
+            next_id = (max(ids) + 1) if ids else 1
+    for r in existing:
+        if r.get("student_id") == student_id and r.get("topic_id") == topic_id and r.get("status") == "Pending":
+            return False
+    write_header = not path.exists()
+    with path.open("a", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        if write_header:
+            writer.writerow(["task_id", "student_id", "topic_id", "status", "priority"])
+        writer.writerow([next_id, student_id, topic_id, "Pending", priority])
+    return True
 
-    # ------------------------------------------------------------ process
 
-    def _start(self) -> None:
-        self._lines = queue.Queue()
-        self._process = subprocess.Popen(
-            [str(self.executable), "--engine", "--data", str(self.data_folder)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            bufsize=1,
-        )
-        # The reader gets ITS OWN queue, so an old reader can never write into a newer engine's queue.
-        reader = threading.Thread(target=self._read_forever, args=(self._process, self._lines), daemon=True)
-        reader.start()
+def complete_next_revision_task(student_id: str) -> Optional[Dict[str, str]]:
+    """FIFO dequeue: mark the oldest Pending task for `student_id` as Completed."""
+    path = DATA_DIR / "revision_tasks.csv"
+    if not path.exists():
+        return None
+    with path.open("r", encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    completed_row = None
+    for r in rows:
+        if r.get("student_id") == student_id and r.get("status") == "Pending":
+            r["status"] = "Completed"
+            completed_row = dict(r)
+            break
+    if completed_row:
+        with path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=["task_id", "student_id", "topic_id", "status", "priority"])
+            writer.writeheader()
+            writer.writerows(rows)
+    return completed_row
 
-    @staticmethod
-    def _read_forever(process: subprocess.Popen, lines: "queue.Queue[Optional[str]]") -> None:
-        """Runs in the background and puts every output line into a queue."""
-        assert process.stdout is not None
-        for line in process.stdout:
-            lines.put(line.rstrip("\r\n"))
-        lines.put(None)           # the engine closed its output
-        process.stdout.close()
 
-    def _is_running(self) -> bool:
-        return self._process is not None and self._process.poll() is None
-
-    def _read_line(self) -> str:
-        try:
-            line = self._lines.get(timeout=ANSWER_TIMEOUT_SECONDS)
-        except queue.Empty:
-            self.stop()
-            raise EngineError("The engine did not answer in time. Please try again.")
-        if line is None:
-            self.stop()
-            raise EngineError("The engine stopped unexpectedly. Please try again.")
-        return line
-
-    def stop(self) -> None:
-        process = self._process
-        self._process = None
-        if process is None:
-            return
-        if process.poll() is None:
-            process.kill()
-        process.wait()
-        if process.stdin is not None:
-            try:
-                process.stdin.close()
-            except OSError:
-                pass
-
-    def close(self) -> None:
-        """Politely asks the engine to save and exit."""
-        with self._lock:
-            if self._is_running():
-                try:
-                    assert self._process is not None and self._process.stdin is not None
-                    self._process.stdin.write("EXIT\n")
-                    self._process.stdin.flush()
-                    self._process.wait(timeout=3)
-                except Exception:
-                    pass
-            self.stop()
-
-    # ------------------------------------------------------------ commands
-
-    def send(self, command: str, *arguments: Any) -> Reply:
-        """Sends one command and returns the parsed reply (never raises for ERROR| replies)."""
-        line = "|".join([command] + [_clean(a) for a in arguments])
-        with self._lock:
-            if not self._is_running():
-                self._start()
-            assert self._process is not None and self._process.stdin is not None
-            try:
-                self._process.stdin.write(line + "\n")
-                self._process.stdin.flush()
-            except OSError:
-                self.stop()
-                raise EngineError("Could not talk to the engine. Please try again.")
-
-            first = self._read_line()
-            if first.startswith("ERROR|"):
-                return Reply(False, [], [], first[len("ERROR|"):])
-            if not first.startswith("OK|"):
-                raise EngineError("The engine sent an unexpected reply: " + first)
-
-            fields = first.split("|")[1:]
-            rows: List[List[str]] = []
-            if command in LIST_COMMANDS:
-                while True:
-                    next_line = self._read_line()
-                    if next_line == "END":
-                        break
-                    if next_line.startswith("ROW|"):
-                        rows.append(next_line.split("|")[1:])
-            return Reply(True, fields, rows, "|".join(fields))
-
-    def call(self, command: str, *arguments: Any) -> Reply:
-        """Like send(), but raises EngineError (with the engine's message) when the engine says ERROR."""
-        reply = self.send(command, *arguments)
-        if not reply.ok:
-            raise EngineError(reply.message)
-        return reply
-
-    # ------------------------------------------------- friendly helpers
-
-    def ping(self) -> bool:
-        return self.send("PING").ok
-
-    def list_students(self) -> List[Dict[str, Any]]:
-        reply = self.call("LIST_STUDENTS")
-        students = [
-            {"id": int(r[0]), "name": r[1], "email": r[2], "attempts": int(r[3]), "tasks": int(r[4])}
-            for r in reply.rows
-        ]
-        return sorted(students, key=lambda s: s["id"])
-
-    def get_student(self, student_id: int) -> Optional[Dict[str, Any]]:
-        """Returns the student's summary, or None if there is no such student."""
-        reply = self.send("GET_STUDENT", student_id)
-        if not reply.ok:
-            return None
-        f = reply.fields
-        return {
-            "id": int(f[0]), "name": f[1], "email": f[2],
-            "attempts": int(f[3]), "pending_tasks": int(f[4]),
-            "undo_size": int(f[5]), "average": float(f[6]),
-        }
-
-    def register_student(self, student_id: int, name: str, email: str) -> None:
-        self.call("ADD_STUDENT", student_id, name, email)
-
-    def remove_student(self, student_id: int) -> None:
-        self.call("REMOVE_STUDENT", student_id)
-
-    def add_attempt(self, student_id: int, topic_id: int, score: int, total: int, date: str) -> int:
-        return int(self.call("ADD_ATTEMPT", student_id, topic_id, score, total, date).fields[0])
-
-    @staticmethod
-    def _attempt_rows(reply: Reply) -> List[Dict[str, Any]]:
-        attempts = []
-        for r in reply.rows:
-            score, total = int(r[2]), int(r[3])
-            attempts.append({
-                "attempt_id": int(r[0]), "topic_id": int(r[1]),
-                "score": score, "total": total, "date": r[4],
-                "percent": (score * 100.0 / total) if total else 0.0,
-            })
-        return attempts
-
-    def list_attempts(self, student_id: int) -> List[Dict[str, Any]]:
-        return self._attempt_rows(self.call("LIST_ATTEMPTS", student_id))
-
-    def search_topic(self, student_id: int, topic_id: int) -> List[Dict[str, Any]]:
-        return self._attempt_rows(self.call("SEARCH_TOPIC", student_id, topic_id))
-
-    def delete_attempt(self, student_id: int, attempt_id: int) -> None:
-        self.call("DELETE_ATTEMPT", student_id, attempt_id)
-
-    def add_task(self, student_id: int, topic_id: int, priority: int) -> int:
-        return int(self.call("ADD_TASK", student_id, topic_id, priority).fields[0])
-
-    def list_tasks(self, student_id: int) -> List[Dict[str, Any]]:
-        reply = self.call("LIST_TASKS", student_id)
-        return [
-            {"task_id": int(r[0]), "topic_id": int(r[1]), "status": r[2], "priority": int(r[3])}
-            for r in reply.rows
-        ]
-
-    def complete_task(self, student_id: int) -> Dict[str, int]:
-        f = self.call("COMPLETE_TASK", student_id).fields
-        return {"task_id": int(f[0]), "topic_id": int(f[1])}
-
-    def undo(self, student_id: int) -> str:
-        return self.call("UNDO", student_id).fields[0]
-
-    def save(self) -> None:
-        self.call("SAVE")
-
-    # -------------------------------------------------------- inspector
-
-    def hash_index(self, any_id: int) -> Dict[str, int]:
-        f = self.call("HASH_INDEX", any_id).fields
-        return {"bucket": int(f[0]), "bucket_count": int(f[1])}
-
-    def inspect_hash(self) -> Dict[str, Any]:
-        reply = self.call("INSPECT_HASH")
-        f = reply.fields
-        nodes = [
-            {"bucket": int(r[0]), "position": int(r[1]), "id": int(r[2]), "name": r[3]}
-            for r in reply.rows
-        ]
-        return {"bucket_count": int(f[0]), "student_count": int(f[1]), "collisions": int(f[2]), "nodes": nodes}
-
-    def inspect_stack(self, student_id: int) -> Dict[str, Any]:
-        reply = self.call("INSPECT_STACK", student_id)
-        items = [
-            {"position": int(r[0]), "type": r[1], "task_id": int(r[2]), "topic_id": int(r[3])}
-            for r in reply.rows
-        ]
-        return {"size": int(reply.fields[0]), "capacity": int(reply.fields[1]), "items": items}   # top first
-
-    def inspect_queue(self, student_id: int) -> Dict[str, Any]:
-        reply = self.call("INSPECT_QUEUE", student_id)
-        f = reply.fields
-        slots = [
-            {"slot": int(r[0]), "used": r[1] == "1", "task_id": int(r[2]),
-             "topic_id": int(r[3]), "priority": int(r[4])}
-            for r in reply.rows
-        ]
-        return {"front": int(f[0]), "rear": int(f[1]), "count": int(f[2]), "capacity": int(f[3]), "slots": slots}
+def restore_revision_task(task_id: str) -> bool:
+    """Undo helper: revert a Completed task back to Pending."""
+    path = DATA_DIR / "revision_tasks.csv"
+    if not path.exists():
+        return False
+    with path.open("r", encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    changed = False
+    for r in rows:
+        if str(r.get("task_id")) == str(task_id):
+            r["status"] = "Pending"
+            changed = True
+            break
+    if changed:
+        with path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=["task_id", "student_id", "topic_id", "status", "priority"])
+            writer.writeheader()
+            writer.writerows(rows)
+    return changed

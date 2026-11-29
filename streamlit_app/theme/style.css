@@ -1,3 +1,4 @@
+/* LearnSmart Unified Light Theme (Blueprint v4 Section 13) */
 :root {
   --navy: #172554;
   --teal: #0F766E;
@@ -6,69 +7,261 @@
   --text: #1E293B;
   --muted: #64748B;
   --border: #E2E8F0;
+  --strong: #16A34A;
+  --good: #0D9488;
+  --needs: #D97706;
+  --weak: #DC2626;
 }
 
-.stApp { background: var(--page); color: var(--text); }
+/* Force light background and readable dark text across main app and header */
+.stApp,
+[data-testid="stAppViewContainer"],
+[data-testid="stMain"] {
+  background-color: var(--page) !important;
+  color: var(--text) !important;
+}
 
-h1.ls-title { color: var(--navy); font-size: 2rem; margin-bottom: 0.2rem; }
-h2, h3 { color: var(--navy); }
+[data-testid="stHeader"] {
+  background-color: var(--page) !important;
+  border-bottom: 1px solid var(--border);
+}
 
+/* Sidebar styling: clean light surface with deep navy headings */
+section[data-testid="stSidebar"] {
+  background-color: #FFFFFF !important;
+  border-right: 1px solid var(--border) !important;
+}
+
+section[data-testid="stSidebar"] h1,
+section[data-testid="stSidebar"] h2,
+section[data-testid="stSidebar"] h3 {
+  color: var(--navy) !important;
+}
+
+section[data-testid="stSidebar"] p,
+section[data-testid="stSidebar"] label,
+section[data-testid="stSidebar"] span,
+section[data-testid="stSidebar"] div[data-testid="stMarkdownContainer"] {
+  color: var(--text) !important;
+}
+
+/* Main headings */
+h1, h2, h3 {
+  color: var(--navy) !important;
+  letter-spacing: -0.01em;
+}
+
+/* Fix all labels, radio options, captions, and markdown text contrast */
+label,
+div[data-testid="stWidgetLabel"] p,
+div[data-testid="stWidgetLabel"] label,
+div[data-testid="stRadio"] label,
+div[data-testid="stRadio"] label p,
+div[data-testid="stRadio"] div[role="radiogroup"] p,
+div[data-testid="stMarkdownContainer"] p,
+div[data-testid="stMarkdownContainer"] li {
+  color: var(--text) !important;
+}
+
+div[data-testid="stCaptionContainer"] p {
+  color: var(--muted) !important;
+}
+
+/* Selectbox & TextInput light styling */
+div[data-baseweb="select"] > div,
+div[data-baseweb="input"] > div {
+  background-color: #FFFFFF !important;
+  color: var(--text) !important;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 8px !important;
+}
+
+div[data-baseweb="select"] span,
+div[data-baseweb="select"] div,
+div[data-baseweb="input"] input {
+  color: var(--text) !important;
+}
+
+/* Expander header contrast */
+details[data-testid="stExpander"] {
+  background-color: #FFFFFF !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+}
+
+details[data-testid="stExpander"] summary,
+details[data-testid="stExpander"] summary p,
+details[data-testid="stExpander"] summary span {
+  color: var(--navy) !important;
+  font-weight: 600 !important;
+}
+
+/* Metric cards */
 div[data-testid="stMetric"] {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 14px;
+  background: var(--card) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 12px !important;
+  padding: 14px 16px !important;
 }
 
-div.stButton > button {
-  border-radius: 8px;
-  font-weight: 600;
+div[data-testid="stMetricLabel"],
+div[data-testid="stMetricLabel"] p,
+div[data-testid="stMetricLabel"] label {
+  color: var(--muted) !important;
+  font-weight: 600 !important;
 }
 
-/* Simple cards, status pills and inspector boxes used by our own HTML. */
+div[data-testid="stMetricValue"],
+div[data-testid="stMetricValue"] div {
+  color: var(--navy) !important;
+}
+
+/* Primary Buttons: Teal background + Crisp White text */
+div.stButton > button[kind="primary"],
+div.stButton > button[data-testid="baseButton-primary"] {
+  background-color: var(--teal) !important;
+  border: 1px solid var(--teal) !important;
+  color: #FFFFFF !important;
+  border-radius: 8px !important;
+  font-weight: 600 !important;
+}
+
+div.stButton > button[kind="primary"] p,
+div.stButton > button[data-testid="baseButton-primary"] p,
+div.stButton > button[kind="primary"] span,
+div.stButton > button[data-testid="baseButton-primary"] span {
+  color: #FFFFFF !important;
+}
+
+div.stButton > button[kind="primary"]:hover,
+div.stButton > button[data-testid="baseButton-primary"]:hover {
+  background-color: #0D5C56 !important;
+  border-color: #0D5C56 !important;
+}
+
+/* Secondary Buttons (Previous, Next, Reset, etc.): Light background + Deep Navy text + Visible border */
+div.stButton > button[kind="secondary"],
+div.stButton > button[data-testid="baseButton-secondary"] {
+  background-color: #FFFFFF !important;
+  border: 1px solid #94A3B8 !important;
+  color: var(--navy) !important;
+  border-radius: 8px !important;
+  font-weight: 600 !important;
+}
+
+div.stButton > button[kind="secondary"] p,
+div.stButton > button[data-testid="baseButton-secondary"] p,
+div.stButton > button[kind="secondary"] span,
+div.stButton > button[data-testid="baseButton-secondary"] span {
+  color: var(--navy) !important;
+}
+
+div.stButton > button[kind="secondary"]:hover:not(:disabled),
+div.stButton > button[data-testid="baseButton-secondary"]:hover:not(:disabled) {
+  background-color: #F1F5F9 !important;
+  border-color: var(--navy) !important;
+}
+
+/* Disabled button state: clearly legible muted slate instead of invisible white-on-white */
+div.stButton > button:disabled {
+  background-color: #F1F5F9 !important;
+  border: 1px solid #CBD5E1 !important;
+  color: #94A3B8 !important;
+  opacity: 1 !important;
+  cursor: not-allowed !important;
+}
+
+div.stButton > button:disabled p,
+div.stButton > button:disabled span {
+  color: #94A3B8 !important;
+}
+
+/* Cards & status badges */
 .ls-card {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 16px 20px;
-  margin: 8px 0 16px 0;
+  padding: 18px 20px;
+  margin-bottom: 14px;
+  color: var(--text);
 }
-.ls-card .ls-muted, .ls-muted { color: var(--muted); font-size: 0.9rem; }
+
+.ls-card-title {
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--navy);
+  margin-bottom: 6px;
+}
+
+.ls-muted {
+  color: var(--muted);
+  font-size: 0.92rem;
+}
 
 .ls-badge {
   display: inline-block;
-  color: #FFFFFF;
+  padding: 3px 10px;
   border-radius: 999px;
-  padding: 2px 12px;
-  font-size: 0.8rem;
-  font-weight: 600;
+  font-size: 0.80rem;
+  font-weight: 700;
+  margin-right: 6px;
 }
 
-.ls-mono { font-family: Consolas, "Courier New", monospace; }
+.ls-badge-strong {
+  background: #DCFCE7;
+  color: #16A34A;
+  border: 1px solid #86EFAC;
+}
 
-.ls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
-.ls-node {
+.ls-badge-good {
+  background: #CCFBF1;
+  color: #0D9488;
+  border: 1px solid #5EEAD4;
+}
+
+.ls-badge-needs {
+  background: #FEF3C7;
+  color: #D97706;
+  border: 1px solid #FCD34D;
+}
+
+.ls-badge-weak {
+  background: #FEE2E2;
+  color: #DC2626;
+  border: 1px solid #FCA5A5;
+}
+
+.ls-badge-neutral {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.ls-mono-box {
   font-family: Consolas, "Courier New", monospace;
-  background: var(--card);
-  border: 2px solid var(--navy);
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 0.90rem;
+  color: var(--text);
+  overflow-x: auto;
+}
+
+.ls-node-pill {
+  display: inline-block;
+  font-family: Consolas, "Courier New", monospace;
+  background: #F1F5F9;
+  border: 1px solid #CBD5E1;
   border-radius: 8px;
   padding: 6px 12px;
-  color: var(--text);
+  margin: 4px;
+  font-weight: 600;
+  color: var(--navy);
 }
-.ls-node.hot { border-color: var(--teal); background: #CCFBF1; }
-.ls-node.empty { border-style: dashed; border-color: var(--border); color: var(--muted); }
-.ls-arrow { color: var(--navy); font-family: Consolas, "Courier New", monospace; font-weight: 700; }
-.ls-tag { color: var(--teal); font-family: Consolas, "Courier New", monospace; font-weight: 700; font-size: 0.85rem; }
-.ls-warn { color: #D97706; font-weight: 600; font-size: 0.85rem; }
 
-.ls-slot {
-  font-family: Consolas, "Courier New", monospace;
-  min-width: 92px;
-  text-align: center;
-  border: 2px solid var(--navy);
-  border-radius: 8px;
-  padding: 6px 4px;
-  background: var(--card);
+.ls-node-pill-active {
+  background: #CCFBF1;
+  border-color: #0F766E;
+  color: #0F766E;
 }
-.ls-slot.empty { border-style: dashed; border-color: var(--border); color: var(--muted); }
-.ls-slot-label { text-align: center; font-family: Consolas, "Courier New", monospace; font-size: 0.8rem; color: var(--teal); font-weight: 700; min-height: 1.2rem; }
