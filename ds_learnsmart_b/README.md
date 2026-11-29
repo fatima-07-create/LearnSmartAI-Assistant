@@ -69,10 +69,4 @@ These C++ functions are what `PROTOCOL.md` commands will call. The command names
 - `scoreQuiz(answerKey, answers)`: returns score, total marks and percent for a submitted quiz
 - Inspector support: `BST::inorder/rangeQuery/height`, `AVLTree::lastRotations/balanceFactor/height`, `MaxHeap::at/size/peekMax`, `Graph::adjacencyListText/bfs/dfs`
 
-## Not yet done (Member B's remaining work)
 
-- **Python UI:** the Quiz workflow page, the Learning Recommendations section, and the BST/AVL/Heap/Graph Inspector views in Streamlit. These depend on the engine bridge.
-- **Learning support text:** loading `tutor_notes.csv` and `learning_resources.csv` into the recommendation output (summary, worked example, practice questions, resource links).
-- **Question bank:** the share of `questions.csv` assigned to Member B (Blueprint Section 6.1).
-- **PROTOCOL.md** entries for B's commands.
-- **Test report** and **viva preparation** for the four structures.
